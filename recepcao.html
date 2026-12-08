@@ -70,13 +70,21 @@ $('form').addEventListener('submit',e=>{
  e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget).entries());
  const plate=data.plate.toUpperCase().replace(/[^A-Z0-9]/g,'');
  if(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plate)){showToast('Confira a placa: use o padrão ABC1D23 ou ABC1234.');$('plate').focus();return}
- const now=new Date();const record={...data,plate,id:'OS-'+now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+'-'+Math.random().toString(36).slice(2,6).toUpperCase(),createdAt:now.toISOString(),stage:'Entrada'};
+ const km=Number(data.km);
+ if(!Number.isSafeInteger(km)||km<0){showToast('Informe uma quilometragem válida.');$('km').focus();return}
+ const year=data.year.trim();
+ const currentYear=new Date().getFullYear();
+ if(year&&(!/^\\d{4}$/.test(year)||Number(year)<1900||Number(year)>currentYear+1)){showToast('Confira o ano do veículo.');$('year').focus();return}
+ const now=new Date();
+ const randomId=()=>{const bytes=new Uint8Array(5);if(window.crypto?.getRandomValues)window.crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase()};
+ const id='OS-'+now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+'-'+randomId();
+ const record={...data,year,km,plate,id,createdAt:now.toISOString(),stage:'Entrada'};
  items.unshift(record);if(!persist()){items.shift();showToast('Armazenamento local indisponível. Libere espaço e tente novamente.');return}
  e.currentTarget.reset();render();showToast('Atendimento '+record.id+' registrado neste dispositivo.');
 });
 $('search').addEventListener('input',render);
 $('records').addEventListener('click',e=>{
- const del=e.target.closest('[data-delete]');if(del){const id=del.dataset.delete;if(!confirm('Excluir este registro local?'))return;items=items.filter(x=>x.id!==id);persist();render();showToast('Registro excluído.');return}
+ const del=e.target.closest('[data-delete]');if(del){const id=del.dataset.delete;if(!confirm('Excluir este registro local?'))return;const previous=items;items=items.filter(x=>x.id!==id);if(!persist()){items=previous;showToast('Não foi possível salvar a exclusão. Registro preservado.');return}render();showToast('Registro excluído.');return}
  const print=e.target.closest('[data-print]');if(print){const x=items.find(v=>v.id===print.dataset.print);if(!x)return;const w=window.open('','_blank');if(!w){showToast('Permita a abertura da janela de impressão.');return}const rows=[['OS',x.id],['Data',new Date(x.createdAt).toLocaleString('pt-BR')],['Cliente',x.customer],['Telefone',x.phone],['Veículo',x.make+' '+x.model+' '+x.year],['Placa',x.plate],['Quilometragem',x.km+' km'],['Combustível',x.fuel],['Queixa',x.complaint],['Condição / observações',x.condition]];w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Ficha '+escapeHtml(x.id)+'</title><style>body{font:14px Arial;padding:30px;color:#111}h1{font-size:22px}p{border-bottom:1px solid #ddd;padding:8px 0}b{display:block;color:#555;font-size:11px;text-transform:uppercase;margin-bottom:3px}</style><h1>OficIA · Ficha de recepção</h1>'+rows.map(r=>'<p><b>'+escapeHtml(r[0])+'</b>'+escapeHtml(r[1])+'</p>').join('')+'</html>');w.document.close();w.print()}
 });
 $('export').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(items,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='oficia-atendimentos-demo.json';a.click();URL.revokeObjectURL(url)});
