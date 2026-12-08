@@ -64,7 +64,7 @@ function render(){
  $('total').textContent=items.length;
  $('today').textContent=items.filter(x=>dateKey(x.createdAt)===dateKey(new Date())).length;
  const filtered=items.filter(x=>[x.id,x.plate,x.customer,x.model].join(' ').toLocaleLowerCase('pt-BR').includes(query));
- $('records').innerHTML=filtered.length?filtered.map(x=>`<article class="record"><div class="record-head"><span class="plate">${escapeHtml(x.plate)}</span><small>${escapeHtml(x.id)}</small></div><p><strong>${escapeHtml(x.customer)}</strong> · ${escapeHtml(x.make)} ${escapeHtml(x.model)} ${escapeHtml(x.year)}</p><p>${Number(x.km).toLocaleString('pt-BR')} km · ${new Date(x.createdAt).toLocaleString('pt-BR')}</p><p>${escapeHtml(x.complaint.slice(0,130))}${x.complaint.length>130?'…':''}</p><div class="record-actions"><button class="btn" type="button" data-print="${escapeHtml(x.id)}">Imprimir ficha</button><button class="btn" type="button" data-delete="${escapeHtml(x.id)}">Excluir</button></div></article>`).join(''):'<div class="empty">Nenhum registro encontrado.</div>';
+ $('records').innerHTML=filtered.length?filtered.map(x=>`<article class="record"><div class="record-head"><span class="plate">${escapeHtml(x.plate)}</span><small>${escapeHtml(x.id)}</small></div><p><strong>${escapeHtml(x.customer)}</strong> · ${escapeHtml(x.make)} ${escapeHtml(x.model)} ${escapeHtml(x.year)}</p><p>${Number(x.km).toLocaleString('pt-BR')} km · ${new Date(x.createdAt).toLocaleString('pt-BR')}</p><p>${escapeHtml(x.complaint.slice(0,130))}${x.complaint.length>130?'…':''}</p><div class="record-actions"><button class="btn" type="button" data-print="${escapeHtml(x.id)}">Imprimir</button><button class="btn" type="button" data-export-heniza="${escapeHtml(x.id)}">Pacote HENIZA</button><button class="btn" type="button" data-delete="${escapeHtml(x.id)}">Excluir</button></div></article>`).join(''):'<div class="empty">Nenhum registro encontrado.</div>';
 }
 $('form').addEventListener('submit',e=>{
  e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget).entries());
@@ -83,7 +83,49 @@ $('form').addEventListener('submit',e=>{
  e.currentTarget.reset();render();showToast('Atendimento '+record.id+' registrado neste dispositivo.');
 });
 $('search').addEventListener('input',render);
+function toHenizaCase(x){
+ const createdAt=x.createdAt||new Date().toISOString();
+ return {
+  id:x.id,
+  plate:x.plate,
+  chassis:'',
+  make:x.make||'',
+  model:x.model||'',
+  odometerKm:Number(x.km),
+  currentStage:'entrada',
+  stages:{
+   entrada:{
+    stage:'entrada',
+    startedAt:createdAt,
+    photos:[],
+    notes:x.complaint||'',
+    meta:{
+     source:'oficia-piloto-recepcao',
+     customer:{name:x.customer||'',phone:x.phone||''},
+     vehicle:{year:x.year||'',fuelAtEntry:x.fuel||''},
+     conditionAtEntry:x.condition||''
+    }
+   }
+  },
+  diagnosisSnapshot:null,
+  createdAt,
+  updatedAt:createdAt
+ };
+}
+function downloadJson(filename,data){
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download=filename;a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 $('records').addEventListener('click',e=>{
+ const heniza=e.target.closest('[data-export-heniza]');
+ if(heniza){
+  const x=items.find(v=>v.id===heniza.dataset.exportHeniza);
+  if(!x)return;
+  downloadJson(x.id.toLowerCase()+'-heniza.json',{schemaVersion:'heniza-service-flow/1',case:toHenizaCase(x)});
+  showToast('Pacote compatível com o modelo ServiceFlow exportado.');return;
+ }
  const del=e.target.closest('[data-delete]');if(del){const id=del.dataset.delete;if(!confirm('Excluir este registro local?'))return;const previous=items;items=items.filter(x=>x.id!==id);if(!persist()){items=previous;showToast('Não foi possível salvar a exclusão. Registro preservado.');return}render();showToast('Registro excluído.');return}
  const print=e.target.closest('[data-print]');if(print){const x=items.find(v=>v.id===print.dataset.print);if(!x)return;const w=window.open('','_blank');if(!w){showToast('Permita a abertura da janela de impressão.');return}const rows=[['OS',x.id],['Data',new Date(x.createdAt).toLocaleString('pt-BR')],['Cliente',x.customer],['Telefone',x.phone],['Veículo',x.make+' '+x.model+' '+x.year],['Placa',x.plate],['Quilometragem',x.km+' km'],['Combustível',x.fuel],['Queixa',x.complaint],['Condição / observações',x.condition]];w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Ficha '+escapeHtml(x.id)+'</title><style>body{font:14px Arial;padding:30px;color:#111}h1{font-size:22px}p{border-bottom:1px solid #ddd;padding:8px 0}b{display:block;color:#555;font-size:11px;text-transform:uppercase;margin-bottom:3px}</style><h1>OficIA · Ficha de recepção</h1>'+rows.map(r=>'<p><b>'+escapeHtml(r[0])+'</b>'+escapeHtml(r[1])+'</p>').join('')+'</html>');w.document.close();w.print()}
 });
