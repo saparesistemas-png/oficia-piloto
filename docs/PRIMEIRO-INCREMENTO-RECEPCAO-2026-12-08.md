@@ -41,3 +41,15 @@ A interface foi construída em HTML/CSS/JavaScript sem dependências de build, c
 2. Adicionar evidências fotográficas da entrada com armazenamento apropriado.
 3. Definir o contrato de dados e a camada de API/autenticação antes de migrar para uso real.
 4. Integrar a recepção com o fluxo de OS existente em HENIZA, sem copiar autenticação ou segredos inseguros.
+
+
+## Incremento corretivo — validação e integridade (2026-12-08)
+
+Após revisão do fluxo de recepção, foram aplicadas estas correções em `recepcao.html`:
+
+- Identificador de OS ampliado para reduzir drasticamente colisões entre atendimentos criados no mesmo dia.
+- Validação de quilometragem como inteiro seguro não negativo.
+- Validação do ano do veículo quando informado (quatro dígitos, entre 1900 e o próximo ano).
+- Exclusão com rollback em memória se a persistência local falhar, evitando que a interface indique uma exclusão que não foi gravada.
+
+**Verificação:** arquivo relido no GitHub após o commit; os quatro trechos foram confirmados no conteúdo publicado na branch. Ainda não houve teste de navegador, teste automatizado nem implantação.
