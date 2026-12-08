@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#07130f">
+<title>OficIA · Recepção</title>
+<style>
+:root{color-scheme:dark;--bg:#07130f;--panel:#0d1d17;--line:#1d3b2d;--muted:#91a99a;--text:#effaf2;--green:#65d69a;--lime:#b7ef8a;--red:#ff8e8e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#153b2a 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:var(--green);text-decoration:none}.wrap{max-width:1120px;margin:auto;padding:22px 16px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}.brand{font-weight:900;letter-spacing:.12em;font-size:13px;color:var(--green)}.brand strong{display:block;color:white;font-size:25px;letter-spacing:-.04em}.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:7px 10px;border-radius:999px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.05;letter-spacing:-.04em;margin:0 0 10px}.intro{color:var(--muted);max-width:650px;margin:0 0 24px}.layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:18px}.panel{background:linear-gradient(145deg,rgba(16,39,28,.96),rgba(10,25,19,.96));border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 18px 50px #0003}.panel h2{font-size:17px;margin:0 0 5px}.sub{font-size:12px;color:var(--muted);margin:0 0 18px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.field{display:flex;flex-direction:column;gap:6px}.wide{grid-column:1/-1}label{font-size:12px;color:#c2d8c9;font-weight:650}input,textarea,select{width:100%;background:#07150f;border:1px solid #284a37;color:white;border-radius:10px;padding:11px 12px;font:inherit;outline:none;min-width:0}input:focus,textarea:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px #65d69a1c}textarea{resize:vertical;min-height:88px}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.btn{border:1px solid var(--line);background:#10271b;color:#e9f8ed;padding:11px 15px;border-radius:10px;font-weight:750;cursor:pointer}.primary{background:linear-gradient(135deg,#65d69a,#b7ef8a);border:0;color:#082015}.btn:disabled{opacity:.45;cursor:not-allowed}.hint{font-size:11px;color:var(--muted);margin-top:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}.stat{background:#08170f;border:1px solid var(--line);border-radius:12px;padding:13px}.stat b{display:block;font-size:25px;color:var(--green)}.stat span{font-size:11px;color:var(--muted)}.search{margin:10px 0 12px}.records{display:flex;flex-direction:column;gap:9px;max-height:540px;overflow:auto}.record{border:1px solid var(--line);background:#091810;border-radius:12px;padding:12px}.record-head{display:flex;justify-content:space-between;gap:8px}.plate{font-weight:900;letter-spacing:.08em;color:var(--lime)}.record p{margin:5px 0 0;color:var(--muted);font-size:12px}.record small{color:var(--muted)}.empty{border:1px dashed var(--line);padding:24px 12px;text-align:center;border-radius:12px;color:var(--muted);font-size:13px}.record-actions{display:flex;gap:8px;margin-top:10px}.record-actions button{font-size:11px;padding:6px 9px}.notice{border:1px solid #705c2a;background:#2b2410;color:#f4d98d;border-radius:12px;padding:11px 13px;font-size:11px;margin-top:16px}.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#d6ffe4;color:#082015;padding:11px 16px;border-radius:10px;font-weight:750;box-shadow:0 10px 35px #0007;display:none;max-width:90%;z-index:3}
+@media(max-width:800px){.layout{grid-template-columns:1fr}.top{align-items:flex-start}.tag{max-width:150px;text-align:center}}@media(max-width:480px){.fields{grid-template-columns:1fr}.wide{grid-column:auto}.panel{padding:15px}.wrap{padding:16px 12px 40px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top"><a class="brand" href="index.html">HENIZA TECH<strong>OficIA</strong></a><span class="tag">PILOTO · RECEPÇÃO</span></header>
+<h1>Entrada de veículo</h1>
+<p class="intro">Registre o atendimento, identifique o veículo e documente a queixa inicial. Esta é a primeira etapa da jornada operacional do OficIA.</p>
+<div class="layout">
+<section class="panel">
+<h2>Nova ordem de serviço</h2><p class="sub">Campos essenciais para abrir o atendimento.</p>
+<form id="form">
+<div class="fields">
+<div class="field"><label for="customer">Nome do cliente *</label><input id="customer" name="customer" required maxlength="100" autocomplete="name" placeholder="Nome completo"></div>
+<div class="field"><label for="phone">Telefone / WhatsApp</label><input id="phone" name="phone" inputmode="tel" maxlength="24" placeholder="(00) 00000-0000"></div>
+<div class="field"><label for="make">Marca *</label><input id="make" name="make" required maxlength="40" placeholder="Ex.: Chevrolet"></div>
+<div class="field"><label for="model">Modelo *</label><input id="model" name="model" required maxlength="60" placeholder="Ex.: Onix"></div>
+<div class="field"><label for="year">Ano</label><input id="year" name="year" inputmode="numeric" maxlength="4" placeholder="2022"></div>
+<div class="field"><label for="plate">Placa *</label><input id="plate" name="plate" required maxlength="8" placeholder="ABC1D23" style="text-transform:uppercase"></div>
+<div class="field"><label for="km">Quilometragem (km) *</label><input id="km" name="km" required type="number" min="0" step="1" placeholder="Ex.: 58200"></div>
+<div class="field"><label for="fuel">Combustível na entrada</label><select id="fuel" name="fuel"><option value="">Não informado</option><option>Reserva</option><option>1/4</option><option>1/2</option><option>3/4</option><option>Cheio</option></select></div>
+<div class="field wide"><label for="complaint">Queixa / motivo da visita *</label><textarea id="complaint" name="complaint" required maxlength="1200" placeholder="Descreva com as palavras do cliente o que aconteceu..."></textarea></div>
+<div class="field wide"><label for="condition">Condição aparente / observações</label><textarea id="condition" name="condition" maxlength="1200" placeholder="Avarias visíveis, objetos informados, alertas no painel e outras observações."></textarea></div>
+</div>
+<div class="actions"><button class="btn primary" type="submit">Abrir atendimento</button><button class="btn" type="reset">Limpar formulário</button></div>
+<p class="hint">Ao abrir, um número de OS é gerado e o registro aparece no painel ao lado.</p>
+</form>
+</section>
+<aside class="panel">
+<h2>Atendimentos deste dispositivo</h2><p class="sub">Registros locais para demonstração do fluxo.</p>
+<div class="stats"><div class="stat"><b id="total">0</b><span>OS registradas</span></div><div class="stat"><b id="today">0</b><span>abertas hoje</span></div></div>
+<input class="search" id="search" type="search" placeholder="Buscar por placa, cliente ou OS..." aria-label="Buscar atendimentos">
+<div class="records" id="records"><div class="empty">Nenhum atendimento registrado. Preencha o formulário para começar.</div></div>
+<div class="actions"><button class="btn" id="export" type="button">Exportar registros (.json)</button></div>
+<div class="notice"><strong>Importante:</strong> protótipo local. Os dados ficam somente neste navegador/dispositivo e não são enviados a uma oficina ou servidor. Não use dados reais de clientes nesta demonstração.</div>
+</aside>
+</div>
+<p class="hint" style="margin-top:22px"><a href="index.html">← Voltar ao painel de apresentação</a> · OficIA / Heniza TECH</p>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+const KEY='oficia_piloto_recepcao_v1';
+const $=id=>document.getElementById(id);
+let items=[];
+try{const parsed=JSON.parse(localStorage.getItem(KEY)||'[]');items=Array.isArray(parsed)?parsed:[]}catch{items=[]}
+const dateKey=d=>new Date(d).toLocaleDateString('sv-SE');
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(items));return true}catch{return false}}
+function showToast(message){const el=$('toast');el.textContent=message;el.style.display='block';clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>el.style.display='none',2800)}
+function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function render(){
+ const query=$('search').value.trim().toLocaleLowerCase('pt-BR');
+ $('total').textContent=items.length;
+ $('today').textContent=items.filter(x=>dateKey(x.createdAt)===dateKey(new Date())).length;
+ const filtered=items.filter(x=>[x.id,x.plate,x.customer,x.model].join(' ').toLocaleLowerCase('pt-BR').includes(query));
+ $('records').innerHTML=filtered.length?filtered.map(x=>`<article class="record"><div class="record-head"><span class="plate">${escapeHtml(x.plate)}</span><small>${escapeHtml(x.id)}</small></div><p><strong>${escapeHtml(x.customer)}</strong> · ${escapeHtml(x.make)} ${escapeHtml(x.model)} ${escapeHtml(x.year)}</p><p>${Number(x.km).toLocaleString('pt-BR')} km · ${new Date(x.createdAt).toLocaleString('pt-BR')}</p><p>${escapeHtml(x.complaint.slice(0,130))}${x.complaint.length>130?'…':''}</p><div class="record-actions"><button class="btn" type="button" data-print="${escapeHtml(x.id)}">Imprimir ficha</button><button class="btn" type="button" data-delete="${escapeHtml(x.id)}">Excluir</button></div></article>`).join(''):'<div class="empty">Nenhum registro encontrado.</div>';
+}
+$('form').addEventListener('submit',e=>{
+ e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget).entries());
+ const plate=data.plate.toUpperCase().replace(/[^A-Z0-9]/g,'');
+ if(!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plate)){showToast('Confira a placa: use o padrão ABC1D23 ou ABC1234.');$('plate').focus();return}
+ const now=new Date();const record={...data,plate,id:'OS-'+now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+'-'+Math.random().toString(36).slice(2,6).toUpperCase(),createdAt:now.toISOString(),stage:'Entrada'};
+ items.unshift(record);if(!persist()){items.shift();showToast('Armazenamento local indisponível. Libere espaço e tente novamente.');return}
+ e.currentTarget.reset();render();showToast('Atendimento '+record.id+' registrado neste dispositivo.');
+});
+$('search').addEventListener('input',render);
+$('records').addEventListener('click',e=>{
+ const del=e.target.closest('[data-delete]');if(del){const id=del.dataset.delete;if(!confirm('Excluir este registro local?'))return;items=items.filter(x=>x.id!==id);persist();render();showToast('Registro excluído.');return}
+ const print=e.target.closest('[data-print]');if(print){const x=items.find(v=>v.id===print.dataset.print);if(!x)return;const w=window.open('','_blank');if(!w){showToast('Permita a abertura da janela de impressão.');return}const rows=[['OS',x.id],['Data',new Date(x.createdAt).toLocaleString('pt-BR')],['Cliente',x.customer],['Telefone',x.phone],['Veículo',x.make+' '+x.model+' '+x.year],['Placa',x.plate],['Quilometragem',x.km+' km'],['Combustível',x.fuel],['Queixa',x.complaint],['Condição / observações',x.condition]];w.document.write('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Ficha '+escapeHtml(x.id)+'</title><style>body{font:14px Arial;padding:30px;color:#111}h1{font-size:22px}p{border-bottom:1px solid #ddd;padding:8px 0}b{display:block;color:#555;font-size:11px;text-transform:uppercase;margin-bottom:3px}</style><h1>OficIA · Ficha de recepção</h1>'+rows.map(r=>'<p><b>'+escapeHtml(r[0])+'</b>'+escapeHtml(r[1])+'</p>').join('')+'</html>');w.document.close();w.print()}
+});
+$('export').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(items,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='oficia-atendimentos-demo.json';a.click();URL.revokeObjectURL(url)});
+render();
+</script>
+</body></html>
