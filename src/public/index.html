@@ -261,6 +261,12 @@ input[type=file]{display:none}
       <img id="scannerImg" src="" alt="">
       <button class="photo-remove" onclick="removeScannerPhoto()">✕</button>
     </div>
+    <div style="padding:0 16px 4px">
+      <div class="form-group">
+        <label class="form-label">OBSERVAÇÃO (opcional)</label>
+        <textarea id="diagObsFoto" class="form-input" placeholder="Ex: barulho ao acelerar, luz acendeu hoje..."></textarea>
+      </div>
+    </div>
   </div>
   <div id="manualMode" style="display:none;padding:0 16px 14px">
     <div class="form-group">
@@ -449,7 +455,7 @@ input[type=file]{display:none}
 </div>
 </div>
 <script>
-const ACCESS_STORAGE_KEY = 'oficia_piloto_access_v1';
+const ACCESS_STORAGE_KEY = 'oficia_piloto_session_v2';
 async function sha256(text) {
   const enc = new TextEncoder().encode(text);
   const buf = await crypto.subtle.digest('SHA-256', enc);
@@ -464,16 +470,31 @@ async function tryUnlock() {
   if (!val) { errorEl.textContent = 'Digite a senha.'; return; }
   btn.disabled = true;
   btn.textContent = 'VERIFICANDO...';
-  const hash = await sha256(val);
-  if (hash === ACCESS_HASH) {
-    localStorage.setItem(ACCESS_STORAGE_KEY, hash);
-    unlockApp();
-  } else {
-    errorEl.textContent = 'Senha incorreta. Tente novamente.';
-    input.value = '';
-    btn.disabled = false;
-    btn.textContent = 'ENTRAR';
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ senha: val })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.token) {
+      localStorage.setItem(ACCESS_STORAGE_KEY, data.token);
+      input.value = '';
+      unlockApp();
+      return;
+    }
+    if (res.ok && data.auth_ativa === false) {
+      // Servidor sem auth configurada: mantém a trava local antiga.
+      const hash = await sha256(val);
+      if (hash === ACCESS_HASH) { localStorage.setItem(ACCESS_STORAGE_KEY, hash); unlockApp(); return; }
+    }
+    errorEl.textContent = data.detail || 'Senha incorreta. Tente novamente.';
+  } catch (e) {
+    errorEl.textContent = 'Erro de conexão. Verifique o Wi-Fi e tente novamente.';
   }
+  input.value = '';
+  btn.disabled = false;
+  btn.textContent = 'ENTRAR';
 }
 function unlockApp() {
   document.getElementById('accessGate').style.display = 'none';
@@ -484,8 +505,8 @@ document.getElementById('gatePassword').addEventListener('keydown', e => {
 });
 (async function checkStoredAccess() {
   const stored = localStorage.getItem(ACCESS_STORAGE_KEY);
-  if (stored && stored === ACCESS_HASH) {
-    unlockApp();
+  if (stored) {
+    unlockApp(); // sessão validada pelo servidor a cada uso; 401 volta pra tela de senha
   }
 })();
 let currentRole = 'mecanico';
@@ -535,21 +556,42 @@ function switchDiagMode(mode) {
   document.getElementById('fotoMode').style.display = mode === 'foto' ? 'block' : 'none';
   document.getElementById('manualMode').style.display = mode === 'manual' ? 'block' : 'none';
 }
-function previewScannerPhoto(input) {
-  if (input.files && input.files[0]) {
+let scannerImageBase64 = '';
+let scannerImageMime = 'image/jpeg';
+async function previewScannerPhoto(input) {
+  if (!(input.files && input.files[0])) return;
+  const file = input.files[0];
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxSide = 1600;
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    scannerImageMime = 'image/jpeg';
+    scannerImageBase64 = dataUrl.split(',')[1] || '';
+    document.getElementById('scannerImg').src = dataUrl;
+  } catch (e) {
+    // Fallback: envia o arquivo como veio (servidor valida tamanho/formato)
     const r = new FileReader();
-    r.onload = e => {
-      document.getElementById('scannerImg').src = e.target.result;
-      document.getElementById('scannerPreview').classList.add('visible');
-      document.getElementById('scannerZone').style.display = 'none';
+    r.onload = ev => {
+      document.getElementById('scannerImg').src = ev.target.result;
+      scannerImageMime = file.type || 'image/jpeg';
+      scannerImageBase64 = String(ev.target.result).split(',')[1] || '';
     };
-    r.readAsDataURL(input.files[0]);
+    r.readAsDataURL(file);
   }
+  document.getElementById('scannerPreview').classList.add('visible');
+  document.getElementById('scannerZone').style.display = 'none';
 }
 function removeScannerPhoto() {
+  scannerImageBase64 = '';
   document.getElementById('scannerPreview').classList.remove('visible');
   document.getElementById('scannerZone').style.display = 'block';
   document.getElementById('scannerPhoto').value = '';
+  document.getElementById('scannerImg').src = '';
 }
 async function runDiagnosis() {
   const vehicle = document.getElementById('diagVehicle').value;
@@ -560,9 +602,8 @@ async function runDiagnosis() {
     obs = document.getElementById('diagObsManual').value;
     if (!codigo) { alert('Digite o código de falha.'); return; }
   } else {
-    const hasPhoto = document.getElementById('scannerImg').src;
-    if (!hasPhoto) { alert('Tire uma foto do scanner ou use o modo manual.'); return; }
-    codigo = '[lendo da foto do scanner]';
+    if (!scannerImageBase64) { alert('Tire uma foto do scanner ou use o modo manual.'); return; }
+    obs = document.getElementById('diagObsFoto').value;
   }
   const btn = document.getElementById('diagBtn');
   btn.innerHTML = '<div class="spinner"></div> <span>ANALISANDO...</span>';
@@ -571,11 +612,21 @@ async function runDiagnosis() {
   const vehicleNames = { onix: 'Chevrolet Onix Plus (ONIX-2025-X99)', gol: 'VW Gol (GOL-2021-K33)', strada: 'Fiat Strada (STR-2023-M12)', novo: 'Veículo não cadastrado' };
   const vehicleName = vehicleNames[vehicle] || 'Veículo da oficina';
   try {
+    const token = localStorage.getItem(ACCESS_STORAGE_KEY) || '';
+    const payload = { veiculo: vehicleName, codigo: codigo, observacao: obs, custo_estimado: custo, idioma: 'pt-BR' };
+    if (diagMode === 'foto') { payload.imagem_base64 = scannerImageBase64; payload.imagem_mime = scannerImageMime; }
     const res = await fetch('/api/diagnostico', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ veiculo: vehicleName, codigo: codigo, observacao: obs, custo_estimado: custo, idioma: 'pt-BR' })
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify(payload)
     });
+    if (res.status === 401) {
+      localStorage.removeItem(ACCESS_STORAGE_KEY);
+      document.getElementById('appRoot').style.display = 'none';
+      document.getElementById('accessGate').style.display = 'flex';
+      document.getElementById('gateError').textContent = 'Sessão expirada. Entre novamente com a senha do piloto.';
+      throw new Error('Sessão expirada — entre novamente.');
+    }
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       throw new Error(errBody.detail || `Erro ${res.status}`);
@@ -583,7 +634,7 @@ async function runDiagnosis() {
     const resultado = await res.json();
     const decisaoLabel = resultado.decisao === 'REVISAO_HUMANA_NECESSARIA' ? 'REVISÃO HUMANA' : 'APROVADO AUTO ✅';
     document.getElementById('diagDecisaoTitle').textContent = decisaoLabel;
-    document.getElementById('diagDecisaoBody').textContent = resultado.motivo_decisao;
+    document.getElementById('diagDecisaoBody').textContent = (resultado.codigo_extraido ? '📷 Código lido na foto: ' + resultado.codigo_extraido + ' · ' : '') + resultado.motivo_decisao;
     document.getElementById('diagIA').textContent = resultado.analise_tecnica;
     const bar = document.getElementById('severityBar');
     bar.className = 'severity-fill ' + resultado.severidade;

@@ -12,6 +12,10 @@ import hashlib
 import hmac
 import logging
 import datetime
+import base64
+import re
+import secrets
+import time
 from typing import Optional, Dict, Any, List, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -39,8 +43,8 @@ log = logging.getLogger("SapareHub")
 
 class Config:
     # API
-    API_KEY             = os.getenv("SAPARE_API_KEY", "sapare_secure_key_2026")
-    SECRET              = os.getenv("SAPARE_SECRET", "sapare_webhook_secret_2026")
+    API_KEY             = os.getenv("SAPARE_API_KEY", "")
+    SECRET              = os.getenv("SAPARE_SECRET", "")
     PORT                = int(os.getenv("PORT", 8080))
     ENV                 = os.getenv("ENV", "development")
 
@@ -68,6 +72,12 @@ class Config:
     # Gemini AI (free tier)
     GEMINI_API_KEY      = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL        = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+    # Auth do piloto OficIA: mesma senha da tela, validada no servidor.
+    # Hash SHA-256 da senha + segredo de assinatura da sessão (env vars).
+    OFICIA_PILOT_PASSWORD_HASH = os.getenv("OFICIA_PILOT_PASSWORD_HASH", "")
+    OFICIA_SESSION_SECRET      = os.getenv("OFICIA_SESSION_SECRET", "")
+    OFICIA_SESSION_TTL_DAYS    = int(os.getenv("OFICIA_SESSION_TTL_DAYS", 30))
 
     # Escalamento
     ESCALAR_RESP_MIN    = int(os.getenv("ESCALAR_RESP_MIN", 60))    # 1 hora
@@ -286,10 +296,13 @@ class GeminiConnector:
     API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
     async def _generate(self, prompt: str, max_tokens: int, system: str = "") -> str:
+        return await self._generate_parts([{"text": prompt}], max_tokens, system)
+
+    async def _generate_parts(self, parts: list, max_tokens: int, system: str = "") -> str:
         if not Config.GEMINI_API_KEY:
             return "[IA indisponível — configure GEMINI_API_KEY]"
         body = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.4},
         }
         if system:
@@ -315,6 +328,37 @@ class GeminiConnector:
     async def complete(self, prompt: str, max_tokens: int = 500, system: str = "") -> str:
         """Chama Gemini e retorna o texto de resposta."""
         return await self._generate(prompt, max_tokens, system)
+
+    async def extract_scanner_codes(self, image_base64: str, mime_type: str) -> dict:
+        """Visão Gemini: extrai códigos DTC e texto visível da foto do scanner."""
+        prompt = (
+            "Você está lendo a foto da tela de um scanner automotivo (OBD-II). "
+            "Extraia TODOS os códigos de falha visíveis (formato letra P/C/B/U + 4 dígitos, "
+            "ex.: P0300) e transcreva o texto relevante da tela (descrição da falha, veículo, "
+            "valores). Não invente código que não esteja legível. "
+            "Responda APENAS JSON válido, sem markdown: "
+            '{"codigos": ["P0300"], "texto": "texto transcrito", "legivel": true}. '
+            "Se nenhum código estiver legível, codigos vazio e legivel false."
+        )
+        raw = await self._generate_parts(
+            [{"text": prompt}, {"inlineData": {"mimeType": mime_type, "data": image_base64}}],
+            max_tokens=600,
+        )
+        if raw.startswith("[IA indisponível") or raw.startswith("[Erro"):
+            raise ValueError("IA de visão indisponível no momento. Tente de novo ou digite o código manualmente.")
+        codigos, texto = [], ""
+        try:
+            data = json.loads(raw.replace("```json", "").replace("```", "").strip())
+            codigos = [str(c).strip().upper() for c in (data.get("codigos") or [])]
+            texto = str(data.get("texto") or "").strip()
+        except Exception:
+            texto = raw.strip()
+        # Valida/normaliza DTCs e também captura códigos citados no texto transcrito
+        achados = []
+        for cand in codigos + re.findall(r"\b[PCBU]\d{4}\b", (texto + " " + raw).upper()):
+            if re.fullmatch(r"[PCBU]\d{4}", cand) and cand not in achados:
+                achados.append(cand)
+        return {"codigos": achados, "texto": texto[:1000]}
 
     async def complete_with_web_search(self, prompt: str, max_tokens: int = 1200, system: str = "", max_uses: int = 5) -> dict:
         """
@@ -863,12 +907,68 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="SapareHub", version="1.0.0", description="Sapare Solutions — Infraestrutura Própria", lifespan=lifespan)
 
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"https://oficia(-[a-z0-9-]+)?\.vercel\.app", allow_methods=["GET", "POST", "PATCH"], allow_headers=["Authorization", "Content-Type"])
 
 def verify_api_key(token: HTTPAuthorizationCredentials = Depends(security)):
-    if token.credentials != Config.API_KEY:
+    if not Config.API_KEY:
+        raise HTTPException(status_code=503, detail="API interna não configurada")
+    if not hmac.compare_digest(token.credentials, Config.API_KEY):
         raise HTTPException(status_code=403, detail="Acesso negado")
     return token
+
+# ── AUTH DO PILOTO (senha validada no servidor + sessão assinada) ──
+
+def _auth_ativa() -> bool:
+    return bool(Config.OFICIA_PILOT_PASSWORD_HASH and Config.OFICIA_SESSION_SECRET)
+
+def _emitir_sessao() -> str:
+    exp = int(time.time()) + Config.OFICIA_SESSION_TTL_DAYS * 86400
+    payload = f"v1.{exp}.{secrets.token_hex(8)}"
+    sig = hmac.new(Config.OFICIA_SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+def _sessao_valida(token: str) -> bool:
+    try:
+        versao, exp, _nonce, sig = token.split(".")
+        if versao != "v1" or int(exp) < int(time.time()):
+            return False
+        payload = token.rsplit(".", 1)[0]
+        esperado = hmac.new(Config.OFICIA_SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(sig, esperado)
+    except Exception:
+        return False
+
+_login_falhas: Dict[str, list] = {}
+
+@app.post("/api/auth/login")
+async def auth_login(body: dict, request: Request):
+    """Valida a senha do piloto no servidor e emite token de sessão assinado."""
+    if not _auth_ativa():
+        return {"status": "ok", "auth_ativa": False, "token": None}
+    ip = request.client.host if request.client else "?"
+    agora = time.time()
+    falhas = [t for t in _login_falhas.get(ip, []) if agora - t < 600]
+    if len(falhas) >= 10:
+        raise HTTPException(status_code=429, detail="Muitas tentativas. Aguarde alguns minutos.")
+    senha = str(body.get("senha", ""))
+    digest = hashlib.sha256(senha.encode()).hexdigest()
+    if not senha or not hmac.compare_digest(digest, Config.OFICIA_PILOT_PASSWORD_HASH.strip().lower()):
+        falhas.append(agora)
+        _login_falhas[ip] = falhas
+        await asyncio.sleep(0.6)
+        raise HTTPException(status_code=401, detail="Senha incorreta.")
+    _login_falhas.pop(ip, None)
+    return {"status": "ok", "auth_ativa": True, "token": _emitir_sessao()}
+
+def require_piloto_auth(request: Request):
+    """Exige sessão válida do piloto quando a auth está configurada."""
+    if not _auth_ativa():
+        return True  # legado: env vars ausentes mantêm o piloto aberto (reportado)
+    header = request.headers.get("authorization", "")
+    token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+    if not token or not _sessao_valida(token):
+        raise HTTPException(status_code=401, detail="Sessão expirada ou ausente. Entre novamente com a senha do piloto.")
+    return True
 
 # ── WEBHOOKS ───────────────────────────────────────────
 
@@ -898,7 +998,7 @@ async def teams_receive(request: Request, background: BackgroundTasks):
 
 # ── API INTERNA ────────────────────────────────────────
 
-@app.post("/api/diagnostico")
+@app.post("/api/diagnostico", dependencies=[Depends(require_piloto_auth)])
 async def diagnostico_inteligente(body: dict):
     """
     Diagnóstico via Gemini (OricIA embrionário).
@@ -913,32 +1013,65 @@ async def diagnostico_inteligente(body: dict):
         "idioma": "pt-BR"             # opcional, default pt-BR
     }
 
-    Nota: endpoint sem auth (Depends(verify_api_key)) propositalmente para
-    uso direto do app piloto estático (sem expor a API_KEY no client-side).
-    Em produção, mover para trás de um proxy/rate-limit dedicado.
+    Auth: sessão do piloto (senha validada no servidor via /api/auth/login),
+    quando OFICIA_PILOT_PASSWORD_HASH + OFICIA_SESSION_SECRET estão configuradas.
+    Foto: "imagem_base64" + "imagem_mime" opcionais — a visão Gemini extrai
+    o(s) código(s) DTC da tela do scanner antes do diagnóstico.
     """
-    veiculo = body.get("veiculo", "").strip()
-    codigo = body.get("codigo", "").strip()
-    observacao = body.get("observacao", "").strip()
+    veiculo = str(body.get("veiculo", "") or "").strip()
+    codigo = str(body.get("codigo", "") or "").strip()
+    observacao = str(body.get("observacao", "") or "").strip()
     custo = float(body.get("custo_estimado", 0) or 0)
     idioma = body.get("idioma", "pt-BR")
+    imagem_b64 = str(body.get("imagem_base64", "") or "").strip()
+    imagem_mime = str(body.get("imagem_mime", "image/jpeg") or "image/jpeg").strip().lower()
 
     if not veiculo:
         raise HTTPException(status_code=400, detail="'veiculo' é obrigatório")
+
+    fonte_codigo = "manual" if codigo else None
+    codigo_extraido, texto_scanner = "", ""
+    if imagem_b64:
+        if imagem_mime not in ("image/jpeg", "image/png", "image/webp"):
+            raise HTTPException(status_code=400, detail="Formato de imagem não suportado. Envie foto JPG, PNG ou WebP.")
+        if len(imagem_b64) > 4_500_000:  # ~3,3 MB de imagem
+            raise HTTPException(status_code=413, detail="Foto muito grande. Tire outra foto ou digite o código manualmente.")
+        try:
+            base64.b64decode(imagem_b64, validate=True)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Foto inválida. Tire outra foto do scanner ou digite o código manualmente.")
+        try:
+            leitura = await flow_engine.ai.extract_scanner_codes(imagem_b64, imagem_mime)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        if not leitura["codigos"]:
+            raise HTTPException(status_code=422, detail="Não consegui ler nenhum código de falha nessa foto. Tire uma foto mais nítida da tela do scanner (sem reflexo) ou digite o código manualmente.")
+        codigo_extraido = ", ".join(leitura["codigos"])
+        texto_scanner = leitura["texto"]
+        codigo = codigo_extraido
+        fonte_codigo = "foto_scanner"
+        if texto_scanner:
+            observacao = (observacao + " | Texto lido na tela do scanner: " + texto_scanner).strip(" |")
+
+    if codigo == "[lendo da foto do scanner]":
+        raise HTTPException(status_code=400, detail="Envie a foto do scanner ou digite o código manualmente.")
     if not codigo and not observacao:
-        raise HTTPException(status_code=400, detail="Informe 'codigo' ou 'observacao'")
+        raise HTTPException(status_code=400, detail="Informe 'codigo', 'observacao' ou a foto do scanner")
 
     resultado = await oracle_engine.diagnosticar(
         veiculo=veiculo, codigo=codigo, observacao=observacao,
         custo_estimado=custo, idioma=idioma
     )
-    log.info(f"[OracleEngine] Diagnóstico {veiculo} · {codigo or 'sem código'} · {resultado['decisao']} · {len(resultado['fontes'])} fontes")
+    resultado["fonte_codigo"] = fonte_codigo
+    resultado["codigo_extraido"] = codigo_extraido
+    resultado["texto_scanner"] = texto_scanner
+    log.info(f"[OracleEngine] Diagnóstico {veiculo} · {codigo or 'sem código'} · {fonte_codigo} · {resultado['decisao']}")
     return resultado
 
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "SapareHub", "version": "1.0.0", "timestamp": datetime.datetime.utcnow().isoformat()}
+    return {"status": "ok", "service": "SapareHub", "version": "1.0.0", "auth_piloto_ativa": _auth_ativa(), "timestamp": datetime.datetime.utcnow().isoformat()}
 
 @app.get("/api/ocorrencias", dependencies=[Depends(verify_api_key)])
 async def listar_ocorrencias(status: str = None, urgencia: str = None, limit: int = 50):
