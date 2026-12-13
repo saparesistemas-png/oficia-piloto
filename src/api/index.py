@@ -45,7 +45,7 @@ class Config:
     ENV                 = os.getenv("ENV", "development")
 
     # Banco
-    DATABASE_URL        = os.getenv("DATABASE_URL", "sqlite:///sapare_hub.db")
+    DATABASE_URL        = os.getenv("DATABASE_URL", "sqlite:////tmp/sapare.db" if os.getenv("VERCEL") else "sqlite:///./sapare.db")
 
     # WhatsApp Business API (Meta)
     WA_TOKEN            = os.getenv("WA_TOKEN", "")
